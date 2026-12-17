@@ -21,6 +21,8 @@ data class ChatMessage(
     val seconds: Double? = null,
     /** Whether this was said out loud in a voice chat. */
     val spoken: Boolean = false,
+    /** Tasks Phoenix added while writing this answer. */
+    val tasks: List<String> = emptyList(),
 ) {
     val isUser: Boolean get() = role == "user"
 }

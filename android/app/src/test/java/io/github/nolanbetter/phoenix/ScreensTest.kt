@@ -23,6 +23,15 @@ import io.github.nolanbetter.phoenix.data.ChatMessage
 import io.github.nolanbetter.phoenix.data.DownloadState
 import io.github.nolanbetter.phoenix.data.DownloadStatus
 import io.github.nolanbetter.phoenix.data.SettingsValues
+import io.github.nolanbetter.phoenix.assist.AssistSheet
+import io.github.nolanbetter.phoenix.assist.AssistActions
+import io.github.nolanbetter.phoenix.assist.AssistUi
+import io.github.nolanbetter.phoenix.chat.QuickAnswer
+import io.github.nolanbetter.phoenix.tasks.Task
+import io.github.nolanbetter.phoenix.ui.TaskEditor
+import io.github.nolanbetter.phoenix.ui.TasksActions
+import io.github.nolanbetter.phoenix.ui.TasksScreen
+import io.github.nolanbetter.phoenix.ui.TasksUi
 import io.github.nolanbetter.phoenix.ui.ChatActions
 import io.github.nolanbetter.phoenix.ui.ChatDrawer
 import io.github.nolanbetter.phoenix.ui.ChatScreen
@@ -159,6 +168,7 @@ class ScreensTest {
             current = "c1",
             answering = "c3",
             act = DrawerActions(),
+            openTasks = 4,
         )
     }
 
@@ -247,6 +257,68 @@ class ScreensTest {
     }
 
     /** The launcher icon as a Pixel shows it: full color, and themed (Material You). */
+    // Tasks. "Now" is fixed so the due dates read the same every run:
+    // Wednesday, December 16, 2026, 2:30 PM where the test runs.
+    private val zone = java.time.ZoneId.systemDefault()
+    private val now = java.time.LocalDateTime.of(2026, 12, 16, 14, 30).atZone(zone).toInstant().toEpochMilli()
+    private fun at(d: Int, h: Int, m: Int = 0) = java.time.LocalDateTime.of(2026, 12, d, h, m).atZone(zone).toInstant().toEpochMilli()
+    private val tasks = listOf(
+        Task(id = "t1", title = "Turn in the bio lab report", due = at(16, 11), created = 1),
+        Task(id = "t2", title = "Charge my phone", due = at(16, 21), byAi = true, created = 2),
+        Task(id = "t3", title = "Robotics club practice", notes = "Bring the spare battery", due = at(17, 16, 30), created = 3),
+        Task(id = "t4", title = "Call Grandma", due = at(17, 9), allDay = true, byAi = true, created = 4),
+        Task(id = "t5", title = "Order the new fan for the PC", due = at(19, 10), created = 5),
+        Task(id = "t6", title = "Back up the Minecraft world", created = 6),
+        Task(id = "t7", title = "Pick up batteries", done = true, doneAt = at(16, 13, 5), created = 7),
+        Task(id = "t8", title = "Email coach about Saturday", done = true, doneAt = at(15, 19, 40), byAi = true, created = 8),
+    )
+
+    @Test
+    fun tasksScreen() = shot { TasksScreen(TasksUi(tasks = tasks, now = now), TasksActions()) }
+
+    @Test
+    fun tasksWithDoneOpenLight() = shot("light") {
+        TasksScreen(TasksUi(tasks = tasks.drop(2), now = now, notificationsOn = false), TasksActions(), startWithDoneOpen = true)
+    }
+
+    @Test
+    fun tasksEmpty() = shot { TasksScreen(TasksUi(now = now), TasksActions()) }
+
+    @Test
+    fun taskEditor() = shot {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)).padding(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            TaskEditor(tasks[2], isNew = false, now = now, onSave = {}, onDelete = {}, onClose = {}, inDialog = false)
+        }
+    }
+
+    @Test
+    fun chatMadeATask() = shot {
+        val reply = ChatMessage(role = "assistant", text = "Done! I'll remind you tomorrow at 4:30 PM.", tasks = listOf("t3"))
+        val c = Chat(id = "c2", title = "Practice reminder", messages = listOf(ChatMessage(role = "user", text = "Remind me about robotics practice tomorrow at 4:30"), reply))
+        ChatScreen(ChatUi(chat = c, modelName = "Gemma 4 E2B", tasks = tasks.associateBy { it.id }, now = now), ChatActions())
+    }
+
+    private fun assist(ui: AssistUi) = shot {
+        // Something to sit on top of, like the app you were in.
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF2A3440)))
+        AssistSheet(ui, now, AssistActions())
+    }
+
+    @Test
+    fun assistListening() = assist(AssistUi(listening = Dictation(partial = "Remind me to call Grandma tomorrow", level = 0.6f), modelName = "Gemma 4 E2B"))
+
+    @Test
+    fun assistIdle() = assist(AssistUi(modelName = "Gemma 4 E2B"))
+
+    @Test
+    fun assistAddedATask() = assist(
+        AssistUi(
+            answer = QuickAnswer(asked = "Remind me to call Grandma tomorrow", text = "Got it! I added **Call Grandma** for tomorrow."),
+            made = listOf(tasks[3]),
+            modelName = "Gemma 4 E2B",
+        )
+    )
+
     @Test
     fun launcherIcon() = paparazzi.snapshot {
         androidx.compose.foundation.layout.Row(

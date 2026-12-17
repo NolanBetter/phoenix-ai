@@ -48,7 +48,7 @@ class InstallReceiver : BroadcastReceiver() {
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val g = context.graph
+        val g = context.graph // starting Phoenix sets task reminders again
         val to = g.settings.updatingTo ?: return
         g.settings.updatingTo = null
         if (to == BuildConfig.VERSION_NAME) {

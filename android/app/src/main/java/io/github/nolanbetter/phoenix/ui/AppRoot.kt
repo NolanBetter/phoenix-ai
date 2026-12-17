@@ -56,7 +56,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.produceState
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.nolanbetter.phoenix.assist.AssistantRole
 import io.github.nolanbetter.phoenix.data.Catalog
+import kotlinx.coroutines.delay
 import io.github.nolanbetter.phoenix.data.Device
 import io.github.nolanbetter.phoenix.engine.EngineState
 import io.github.nolanbetter.phoenix.ui.theme.Phoenix
@@ -91,6 +96,19 @@ fun PhoenixRoot(vm: MainViewModel) {
         val reading by vm.reading.collectAsStateWithLifecycle()
         val voice by vm.voice.ui.collectAsStateWithLifecycle()
         val ttsReady by vm.g.speaker.isReady.collectAsStateWithLifecycle()
+        val tasks by vm.tasks.collectAsStateWithLifecycle()
+        val taskMap = remember(tasks) { tasks.associateBy { it.id } }
+        // The clock the task list is drawn against, so "overdue" stays right.
+        val now by produceState(System.currentTimeMillis()) {
+            while (true) {
+                delay(30_000)
+                value = System.currentTimeMillis()
+            }
+        }
+        // Rechecked whenever Phoenix comes back, since both are changed in Settings.
+        val resumed = LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value
+        val notificationsOn = remember(resumed, screen) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+        val isAssistant = remember(resumed, screen) { AssistantRole.held(context) }
         LaunchedEffect(chatId, chats) {
             // An answer that finished while Phoenix was in the background marked this chat unread.
             chats.firstOrNull { it.id == chatId && it.unread }?.let { vm.g.store.markRead(it.id) }
@@ -119,6 +137,9 @@ fun PhoenixRoot(vm: MainViewModel) {
                 notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        // Reminders need notifications; ask once there's something to remind about.
+        val hasReminders = tasks.any { !it.done && it.due != null }
+        LaunchedEffect(hasReminders) { if (hasReminders) askNotifications() }
 
         val modelsUi = ModelsUi(
             installed = installed,
@@ -172,6 +193,28 @@ fun PhoenixRoot(vm: MainViewModel) {
                         openModels = { vm.go(Screen.Models) },
                         typing = vm::preload,
                         dictated = vm.dictated,
+                        toggleTask = vm::toggleTask,
+                        openTasks = { vm.go(Screen.Tasks) },
+                    )
+                }
+                val tasksAct = remember {
+                    TasksActions(
+                        back = { vm.go(Screen.Chat) },
+                        add = { text -> if (vm.addTask(text)?.due != null) askNotifications() },
+                        save = { t -> vm.saveTask(t); if (t.due != null) askNotifications() },
+                        toggle = vm::toggleTask,
+                        delete = vm::deleteTask,
+                        restore = vm::restoreTask,
+                        clearDone = vm::clearDone,
+                        allowNotifications = {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+                            )
+                        },
+                        mic = { withMic { vm.startDictation() } },
+                        micDone = vm::finishDictation,
+                        dictated = vm.dictated,
                     )
                 }
                 BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
@@ -193,7 +236,9 @@ fun PhoenixRoot(vm: MainViewModel) {
                                 rename = vm::renameChat,
                                 models = { vm.go(Screen.Models); scope.launch { drawer.close() } },
                                 settings = { vm.go(Screen.Settings); scope.launch { drawer.close() } },
+                                tasks = { vm.go(Screen.Tasks); scope.launch { drawer.close() } },
                             ),
+                            openTasks = tasks.count { !it.done },
                         )
                     },
                 ) {
@@ -223,10 +268,16 @@ fun PhoenixRoot(vm: MainViewModel) {
                                         dictation = dictation,
                                         reading = reading,
                                         loadingNote = model?.let { "Starting ${it.name}…" },
+                                        tasks = taskMap,
+                                        now = now,
                                     ),
                                     chatActions,
                                 )
                             }
+                            Screen.Tasks -> TasksScreen(
+                                TasksUi(tasks = tasks, now = now, notificationsOn = notificationsOn, dictation = dictation),
+                                tasksAct,
+                            )
                             Screen.Models -> ModelsScreen(modelsUi, modelsAct)
                             Screen.Settings -> SettingsScreen(
                                 SettingsUi(
@@ -238,6 +289,7 @@ fun PhoenixRoot(vm: MainViewModel) {
                                     gpuDefault = Device.gpuByDefault(),
                                     onGpu = (engine as? EngineState.Ready)?.onGpu,
                                     installError = vm.g.updater.lastInstallError,
+                                    isAssistant = isAssistant,
                                 ),
                                 SettingsActions(
                                     back = { vm.go(Screen.Chat) },
@@ -249,6 +301,7 @@ fun PhoenixRoot(vm: MainViewModel) {
                                         else context.startActivity(vm.g.updater.allowInstallsIntent())
                                     },
                                     allowInstalls = { context.startActivity(vm.g.updater.allowInstallsIntent()) },
+                                    setAssistant = { context.startActivity(AssistantRole.settingsIntent(context)) },
                                 ),
                             )
                         }

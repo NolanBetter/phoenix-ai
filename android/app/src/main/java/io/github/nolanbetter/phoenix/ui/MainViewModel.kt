@@ -9,6 +9,8 @@ import io.github.nolanbetter.phoenix.chat.NoModelException
 import io.github.nolanbetter.phoenix.data.PhoneModel
 import io.github.nolanbetter.phoenix.data.SettingsValues
 import io.github.nolanbetter.phoenix.graph
+import io.github.nolanbetter.phoenix.tasks.QuickParse
+import io.github.nolanbetter.phoenix.tasks.Task
 import io.github.nolanbetter.phoenix.voice.Listener
 import io.github.nolanbetter.phoenix.voice.VoiceOption
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,7 +21,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class Screen { Chat, Models, Settings }
+enum class Screen { Chat, Tasks, Models, Settings }
 
 /** Dictation into the message box. */
 data class Dictation(val partial: String = "", val level: Float = 0f)
@@ -34,6 +36,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val installed = g.models.installed
     val downloads = g.models.downloads
     val update = g.updater.state
+    val tasks = g.tasks.tasks
 
     private val _screen = MutableStateFlow(Screen.Chat)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
@@ -173,6 +176,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         listener.cancel()
         _dictation.value = null
     }
+
+    // Tasks
+
+    /** Adds a task as typed ("Call Sam Friday at 5"). */
+    fun addTask(text: String): Task? {
+        if (text.isBlank()) return null
+        val p = QuickParse.parse(text)
+        return g.tasks.add(Task(title = p.title, due = p.due, allDay = p.allDay))
+    }
+
+    fun saveTask(t: Task) {
+        if (g.tasks.get(t.id) == null) g.tasks.add(t) else g.tasks.update(t.id) { t }
+    }
+
+    fun toggleTask(id: String, done: Boolean) {
+        g.tasks.setDone(id, done)
+    }
+
+    fun deleteTask(id: String) {
+        g.tasks.delete(id)
+    }
+
+    fun restoreTask(t: Task) = g.tasks.restore(t)
+
+    fun clearDone() = g.tasks.clearDone()
 
     // Models
 

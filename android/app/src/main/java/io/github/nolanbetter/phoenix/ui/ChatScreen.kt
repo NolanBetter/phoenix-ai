@@ -73,6 +73,7 @@ import io.github.nolanbetter.phoenix.chat.LiveAnswer
 import io.github.nolanbetter.phoenix.data.Chat
 import io.github.nolanbetter.phoenix.data.ChatMessage
 import io.github.nolanbetter.phoenix.data.DownloadState
+import io.github.nolanbetter.phoenix.tasks.Task
 import io.github.nolanbetter.phoenix.ui.theme.Phoenix
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -89,6 +90,9 @@ data class ChatUi(
     val dictation: Dictation? = null,
     val reading: String? = null,
     val loadingNote: String? = null,
+    /** Tasks by id, for the ones Phoenix made in its answers. */
+    val tasks: Map<String, Task> = emptyMap(),
+    val now: Long = System.currentTimeMillis(),
 )
 
 /** What the chat screen can do. */
@@ -107,13 +111,15 @@ class ChatActions(
     val openModels: () -> Unit = {},
     val typing: () -> Unit = {},
     val dictated: Flow<String> = emptyFlow(),
+    val toggleTask: (String, Boolean) -> Unit = { _, _ -> },
+    val openTasks: () -> Unit = {},
 )
 
 private val suggestions = listOf(
     "Explain how rockets get to space",
     "Write a short story about a dragon",
     "Help me study for a science test",
-    "Give me a quick dinner idea",
+    "Remind me to charge my phone tonight at 9",
 )
 
 @Composable
@@ -274,6 +280,8 @@ private fun Messages(messages: List<ChatMessage>, live: LiveAnswer?, ui: ChatUi,
                         m,
                         isLast = m.id == lastAssistant && live == null,
                         reading = ui.reading == m.id,
+                        tasks = m.tasks.mapNotNull { ui.tasks[it] },
+                        now = ui.now,
                         act = act,
                         modifier = Modifier.animateItem(fadeInSpec = tween(220)),
                     )
@@ -315,10 +323,19 @@ private fun UserMessage(m: ChatMessage, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AssistantMessage(m: ChatMessage, isLast: Boolean, reading: Boolean, act: ChatActions, modifier: Modifier = Modifier) {
+private fun AssistantMessage(
+    m: ChatMessage,
+    isLast: Boolean,
+    reading: Boolean,
+    tasks: List<Task>,
+    now: Long,
+    act: ChatActions,
+    modifier: Modifier = Modifier,
+) {
     val c = Phoenix.colors
     Column(modifier.fillMaxWidth()) {
         if (m.text.isNotBlank()) MarkdownText(m.text, onCopy = act.copy)
+        MadeTasks(tasks, now, onToggle = act.toggleTask, onOpen = act.openTasks)
         if (m.error != null) {
             Row(
                 Modifier
@@ -482,7 +499,7 @@ private fun Composer(
 }
 
 @Composable
-private fun MicButton(dictation: Dictation?, enabled: Boolean, onStart: () -> Unit, onDone: () -> Unit) {
+fun MicButton(dictation: Dictation?, enabled: Boolean, onStart: () -> Unit, onDone: () -> Unit) {
     val c = Phoenix.colors
     val listening = dictation != null
     val level = dictation?.level ?: 0f

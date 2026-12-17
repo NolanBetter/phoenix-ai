@@ -16,6 +16,8 @@ data class SettingsValues(
     /** null means "decide for this phone" (see [Device.gpuByDefault]). */
     val useGpu: Boolean? = null,
     val autoUpdate: Boolean = true,
+    /** Whether the assistant (hold the power button) says its answers out loud when you talk to it. */
+    val assistSpeaks: Boolean = true,
 )
 
 /** App settings, kept in SharedPreferences. */
@@ -35,6 +37,7 @@ class Settings(context: Context) {
                 .putFloat("voiceSpeed", v.voiceSpeed)
                 .putString("useGpu", v.useGpu?.toString())
                 .putBoolean("autoUpdate", v.autoUpdate)
+                .putBoolean("assistSpeaks", v.assistSpeaks)
                 .apply()
             _state.value = v
         }
@@ -47,6 +50,7 @@ class Settings(context: Context) {
         voiceSpeed = prefs.getFloat("voiceSpeed", 1f).coerceIn(0.7f, 1.5f),
         useGpu = prefs.getString("useGpu", null)?.toBooleanStrictOrNull(),
         autoUpdate = prefs.getBoolean("autoUpdate", true),
+        assistSpeaks = prefs.getBoolean("assistSpeaks", true),
     )
 
     // Small values that aren't user settings.

@@ -55,6 +55,8 @@ data class SettingsUi(
     val gpuDefault: Boolean = true,
     val onGpu: Boolean? = null,
     val installError: String? = null,
+    /** Whether Phoenix is the phone's digital assistant (hold the power button). */
+    val isAssistant: Boolean = false,
 )
 
 class SettingsActions(
@@ -64,6 +66,7 @@ class SettingsActions(
     val checkUpdates: () -> Unit = {},
     val installUpdate: () -> Unit = {},
     val allowInstalls: () -> Unit = {},
+    val setAssistant: () -> Unit = {},
 )
 
 @Suppress("DEPRECATION") // the simple Slider overload
@@ -90,6 +93,31 @@ fun SettingsScreen(ui: SettingsUi, act: SettingsActions) {
                     options = listOf("dark" to "Dark", "light" to "Light", "system" to "Match phone"),
                     selected = s.theme,
                     onSelect = { v -> act.change { it.copy(theme = v) } },
+                )
+            }
+
+            Section("Assistant") {
+                MenuRow(
+                    icon = PhoenixIcons.AutoAwesome,
+                    title = if (ui.isAssistant) "Phoenix is your assistant" else "Make Phoenix your assistant",
+                    subtitle = if (ui.isAssistant) "Hold the power button to add a task or ask something from any app."
+                    else "Then hold the power button to add a task or ask something from any app.",
+                    onClick = act.setAssistant,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.panel),
+                ) {
+                    if (ui.isAssistant) Icon(PhoenixIcons.Check, null, tint = c.ember)
+                    else Icon(PhoenixIcons.OpenInNew, null, Modifier.size(20.dp), tint = c.faint)
+                }
+                Hint(
+                    if (ui.isAssistant) "If holding the power button shows the power menu instead, go to Settings, System, Gestures, Press and hold power button, and pick Digital assistant."
+                    else "In the screen that opens, pick Digital assistant app, then Phoenix AI. On Pixel, also check Settings, System, Gestures, Press and hold power button is set to Digital assistant."
+                )
+                Spacer(Modifier.height(4.dp))
+                ToggleRow(
+                    title = "Speak answers",
+                    subtitle = "When you talk to the assistant, it answers out loud too.",
+                    checked = s.assistSpeaks,
+                    onChange = { v -> act.change { it.copy(assistSpeaks = v) } },
                 )
             }
 

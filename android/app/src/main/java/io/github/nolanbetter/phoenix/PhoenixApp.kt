@@ -10,6 +10,10 @@ import io.github.nolanbetter.phoenix.data.ChatStore
 import io.github.nolanbetter.phoenix.data.ModelStore
 import io.github.nolanbetter.phoenix.data.Settings
 import io.github.nolanbetter.phoenix.engine.ChatEngine
+import io.github.nolanbetter.phoenix.tasks.Reminders
+import io.github.nolanbetter.phoenix.tasks.TaskStore
+import io.github.nolanbetter.phoenix.tasks.TaskTools
+import com.google.ai.edge.litertlm.tool
 import io.github.nolanbetter.phoenix.update.UpdateState
 import io.github.nolanbetter.phoenix.update.Updater
 import io.github.nolanbetter.phoenix.voice.Speaker
@@ -40,7 +44,10 @@ class AppGraph(private val app: Application) {
     val notifier = Notifier(app)
     val store = ChatStore(File(app.filesDir, "chats"))
     val models = ModelStore(app, scope)
-    val engine = ChatEngine(settings)
+    val tasks = TaskStore(File(app.filesDir, "tasks.json"))
+    val reminders = Reminders(app)
+    val taskTools = TaskTools(tasks)
+    val engine = ChatEngine(settings, listOf(tool(taskTools)))
     val speaker by lazy { Speaker(app, settings) }
     val updater = Updater(app, settings, scope)
 
@@ -51,7 +58,7 @@ class AppGraph(private val app: Application) {
     var gpuCrashed = false
         private set
 
-    val chats = ChatController(scope, store, models, engine, settings, notifier) { foreground }
+    val chats = ChatController(scope, store, models, engine, settings, notifier, { foreground }, taskTools)
 
     private var releaseJob: Job? = null
 
@@ -62,6 +69,16 @@ class AppGraph(private val app: Application) {
             settings.gpuTrial = false
             settings.update { it.copy(useGpu = false) }
             gpuCrashed = true
+        }
+
+        // Keep each task's reminder in step with it, and set them all again
+        // when Phoenix starts (after a restart or an update).
+        scope.launch(Dispatchers.Default) {
+            reminders.syncAll(tasks.tasks.value)
+            tasks.changes.collect { t ->
+                reminders.sync(t)
+                if (t.done) reminders.dismiss(t.id)
+            }
         }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

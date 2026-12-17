@@ -12,6 +12,7 @@ import io.github.nolanbetter.phoenix.ui.PhoenixRoot
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_CHAT = "chat"
+        const val EXTRA_TASKS = "tasks"
     }
 
     private val vm: MainViewModel by viewModels()
@@ -30,5 +31,6 @@ class MainActivity : ComponentActivity() {
 
     private fun open(intent: Intent?) {
         intent?.getStringExtra(EXTRA_CHAT)?.let { vm.openChat(it) }
+        if (intent?.getBooleanExtra(EXTRA_TASKS, false) == true) vm.go(io.github.nolanbetter.phoenix.ui.Screen.Tasks)
     }
 }

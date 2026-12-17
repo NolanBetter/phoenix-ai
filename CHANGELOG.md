@@ -2,6 +2,14 @@
 
 Each section here becomes the release notes on GitHub, and the "What's new" text Phoenix shows when an update is ready.
 
+## 0.6.0
+
+- **Tasks.** Tell Phoenix "Remind me to call Grandma tomorrow at 5" in a chat, a voice chat or the assistant, and it adds a task with a reminder. Open **Tasks** from the menu to see everything, check things off, or type new ones (Phoenix reads dates like "Friday at 4" as you type). Checked one by accident? It's under **Done**, and one tap puts it back.
+- **Reminders** show up as notifications when a task is due, with **Done** and **Snooze 1 hour** buttons. They're set again after the phone restarts.
+- **Hold the power button for Phoenix.** In Settings, under Assistant, make Phoenix your phone's digital assistant. Then hold the power button in any app: Phoenix listens right away, answers in a small sheet over the app, and adds tasks.
+- **Phoenix AI for Android** is new since 0.4.1: download `PhoenixAI-0.6.0.apk` from this release on your phone (Android 12 or newer). It runs Google's Gemma 4 models right on the phone, talks with you, and updates itself from GitHub.
+- The Windows app is unchanged in this release.
+
 ## 0.5.0
 
 - **Phoenix AI for Android.** The same Phoenix on your phone: download `PhoenixAI-0.5.0.apk` from this release on the phone and install it. It runs Google's Gemma 4 models right on the phone, so chats are private and work without internet.

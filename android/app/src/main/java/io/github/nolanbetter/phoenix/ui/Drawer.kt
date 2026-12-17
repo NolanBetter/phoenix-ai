@@ -52,11 +52,12 @@ class DrawerActions(
     val rename: (String, String) -> Unit = { _, _ -> },
     val models: () -> Unit = {},
     val settings: () -> Unit = {},
+    val tasks: () -> Unit = {},
 )
 
 /** The side panel: chats, plus Models and Settings. */
 @Composable
-fun ChatDrawer(chats: List<Chat>, current: String?, answering: String?, act: DrawerActions) {
+fun ChatDrawer(chats: List<Chat>, current: String?, answering: String?, act: DrawerActions, openTasks: Int = 0) {
     val c = Phoenix.colors
     var renaming by remember { mutableStateOf<Chat?>(null) }
     var deleting by remember { mutableStateOf<Chat?>(null) }
@@ -105,6 +106,9 @@ fun ChatDrawer(chats: List<Chat>, current: String?, answering: String?, act: Dra
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
         Spacer(Modifier.height(6.dp))
+        MenuRow(PhoenixIcons.TaskAlt, "Tasks", onClick = act.tasks, modifier = Modifier.fillMaxWidth()) {
+            if (openTasks > 0) Tag("$openTasks", strong = true)
+        }
         MenuRow(PhoenixIcons.Memory, "Models", onClick = act.models, modifier = Modifier.fillMaxWidth())
         MenuRow(PhoenixIcons.Settings, "Settings", onClick = act.settings, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
     }

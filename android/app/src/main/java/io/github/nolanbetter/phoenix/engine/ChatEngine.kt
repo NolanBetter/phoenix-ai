@@ -2,6 +2,7 @@ package io.github.nolanbetter.phoenix.engine
 
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -10,6 +11,7 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ToolProvider
 import io.github.nolanbetter.phoenix.data.Device
 import io.github.nolanbetter.phoenix.data.PhoneModel
 import io.github.nolanbetter.phoenix.data.Settings
@@ -44,7 +46,11 @@ data class Ask(val chatId: String, val history: List<Turn>, val message: String,
  * doesn't re-read the whole chat; switching chats (or stopping an answer)
  * starts a fresh conversation that's given the earlier messages.
  */
-class ChatEngine(private val settings: Settings) {
+class ChatEngine(
+    private val settings: Settings,
+    /** Tools the model may call (the task list). */
+    private val tools: List<ToolProvider> = emptyList(),
+) {
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "phoenix-engine") }
     private val dispatcher = thread.asCoroutineDispatcher()
     // Native calls on a conversation (cancel, close, create) are serialized:
@@ -61,6 +67,8 @@ class ChatEngine(private val settings: Settings) {
     private var convChat: String? = null
     private var convMessages = -1
     private var convVoice = false
+    private var convCreated = 0L
+    @Volatile private var toolsBroken = false
 
     private val _state = MutableStateFlow<EngineState>(EngineState.Idle)
     val state: StateFlow<EngineState> = _state.asStateFlow()
@@ -158,7 +166,8 @@ class ChatEngine(private val settings: Settings) {
         var finished = false
         val callback = object : MessageCallback {
             override fun onMessage(message: Message) {
-                val text = message.toString()
+                // Only the words: tool calls come through here too.
+                val text = message.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
                 if (text.isNotEmpty()) trySend(text)
             }
 
@@ -201,7 +210,9 @@ class ChatEngine(private val settings: Settings) {
             val matches = synchronized(stateLock) {
                 convChat == ask.chatId && convMessages == ask.history.size && convVoice == ask.voice
             }
-            val reuse = current != null && matches && current.isAlive &&
+            // The system prompt holds the time (for due dates), so start fresh after a while.
+            val fresh = System.currentTimeMillis() - convCreated < FRESH_MS
+            val reuse = current != null && matches && fresh && current.isAlive &&
                 runCatching { current.getTokenCount() }.getOrDefault(Int.MAX_VALUE) +
                 Prompt.estimateTokens(ask.message) + REPLY_ROOM < m.contextTokens
             if (reuse) return current!!
@@ -212,19 +223,30 @@ class ChatEngine(private val settings: Settings) {
             conversation = null
 
             // Give the new conversation as much of the chat as fits, leaving room to answer.
-            val system = Prompt.system(ask.voice)
+            val withTools = tools.isNotEmpty() && !toolsBroken
+            val system = Prompt.system(ask.voice, tasks = withTools)
             val budget = m.contextTokens - Prompt.estimateTokens(system) - Prompt.estimateTokens(ask.message) - REPLY_ROOM
             val history = Prompt.fit(ask.history, budget.coerceAtLeast(0)).map {
                 if (it.user) Message.user(it.text) else Message.model(it.text)
             }
-            val conv = e.createConversation(
+            fun create(useTools: Boolean, prompt: String) = e.createConversation(
                 ConversationConfig(
-                    systemInstruction = Contents.of(system),
+                    systemInstruction = Contents.of(prompt),
                     initialMessages = history,
+                    tools = if (useTools) tools else emptyList(),
                     // Google's recommended settings for Gemma.
                     samplerConfig = SamplerConfig(topK = 64, topP = 0.95, temperature = 1.0),
                 )
             )
+            val conv = if (!withTools) create(false, system) else try {
+                create(true, system)
+            } catch (t: Exception) {
+                // If the task tools can't be set up, keep chatting without them.
+                Log.w(TAG, "Couldn't give the model its task tools", t)
+                toolsBroken = true
+                create(false, Prompt.system(ask.voice, tasks = false))
+            }
+            convCreated = System.currentTimeMillis()
             synchronized(stateLock) {
                 conversation = conv
                 convChat = ask.chatId
@@ -250,5 +272,10 @@ class ChatEngine(private val settings: Settings) {
     companion object {
         /** Tokens kept free for the answer. */
         const val REPLY_ROOM = 1024
+
+        private const val TAG = "PhoenixEngine"
+
+        /** How long a conversation is reused before it's started again with the current time. */
+        const val FRESH_MS = 20 * 60_000L
     }
 }
