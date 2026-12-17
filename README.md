@@ -1,10 +1,12 @@
 # Phoenix AI
 
-Run open-source AI models on your own Windows PC. Pick a model, Phoenix downloads it, and you chat with it, have it make pictures and short videos, or talk to it out loud. Nothing you type or say leaves the computer.
+Run open-source AI models on your own Windows PC or Android phone. Pick a model, Phoenix downloads it, and you chat with it, talk to it out loud, and (on Windows) have it make pictures and short videos. Nothing you type or say leaves your device.
 
 **[Download the latest installer](https://github.com/NolanBetter/phoenix-ai/releases/latest)** (`PhoenixAI-Setup-<version>.exe`). It installs just for you, with no administrator prompt, and updates itself after that.
 
 > Windows may say "Windows protected your PC" the first time, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**. Updates after that don't show the warning.
+
+**On an Android phone**, open the same page on the phone and tap `PhoenixAI-<version>.apk`. Android asks to allow installing apps from your browser the first time; allow it, then tap **Install**. Phoenix updates itself after that (see [Phone app](#phone-app)).
 
 ## How it works
 
@@ -44,6 +46,28 @@ Phoenix checks this repository's [Releases](https://github.com/NolanBetter/phoen
 
 Phoenix downloads the installer itself rather than through a browser, so Windows doesn't flag it as a file from the internet and the "Windows protected your PC" warning doesn't appear for updates.
 
+## Phone app
+
+The Android app lives in `android/`. It's written in Kotlin with Jetpack Compose and needs Android 12 or newer on a 64-bit phone.
+
+- **Models**: Google's Gemma 4 E2B (2.6 GB, recommended) and E4B (3.7 GB, needs 12 GB of memory), in LiteRT-LM format from Hugging Face, pinned to a revision and checked against their SHA-256 after downloading. They run with Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM), the engine behind Google's AI Edge Gallery app, on the graphics chip when it works and the processor otherwise. If the graphics chip crashes the app while starting a model, Phoenix uses the processor from then on.
+- **Downloads** keep going in the background with a notification, resume after a dropped connection, and ask first if they'd take more than a quarter of the phone's free space.
+- **Voice**: the microphone button types what you say, the voice button opens a full-screen voice chat, and any answer can be read aloud. Phoenix uses the phone's own speech recognition (on the phone itself on Pixels) and text-to-speech voices, so voice works offline and costs no extra download.
+- **Chats**: up to 10, like the Windows app. They're stored as JSON in the app's private storage.
+- **Updates**: Phoenix checks this repository's Releases when it opens (at most every 6 hours), downloads `PhoenixAI-<version>.apk`, checks its SHA-256, and installs it with Android's package installer when you leave the app (or right away with **Update now** in Settings). Android asks you once to allow Phoenix to install apps; after that, updates install without asking. The app is signed with the same key every release, so updates keep your chats and models.
+- **Icon**: an adaptive icon with a one-color layer, so it follows Pixel's themed icons.
+
+Build it with JDK 17 or newer and the Android SDK (platform 37.1):
+
+```
+cd android
+./gradlew assembleDebug            # app/build/outputs/apk/debug, installs next to the real app
+./gradlew testDebugUnitTest        # tests
+./gradlew recordPaparazziDebug     # redraws the screen pictures in app/src/test/snapshots
+```
+
+Release builds are signed with the key in `PHOENIX_KEYSTORE` (a `.jks` file) and `PHOENIX_KEYSTORE_PASSWORD`. GitHub Actions gets them from the repository secrets `ANDROID_KEYSTORE_BASE64` (the `.jks` file in base64) and `ANDROID_KEYSTORE_PASSWORD`. Keep a copy of the key: without it, phones can't install updates.
+
 ## Releasing a new version
 
 1. Change the number in `VERSION` (for example `0.2.1`).
@@ -55,7 +79,7 @@ git commit -am "Phoenix AI 0.2.1"
 git push
 ```
 
-GitHub Actions (`.github/workflows/release.yml`) sees the new version number, runs the tests, builds the app and installer, and publishes release `v0.2.1`. Everyone's Phoenix picks it up within a few hours. Pushes that don't change `VERSION` don't publish anything.
+GitHub Actions (`.github/workflows/release.yml`) sees the new version number, runs the tests, builds the Windows installer and the Android app, and publishes release `v0.2.1` with both. Everyone's Phoenix, on Windows and on phones, picks it up within a few hours. Pushes that don't change `VERSION` don't publish anything.
 
 ## Project layout
 
@@ -81,6 +105,15 @@ backend/                Everything behind the window, no Wails imports
   sysinfo.go            RAM, graphics cards (via llama-server --list-devices)
   platform_windows.go   Hidden console window, job object, RAM, disk, installer launch
   *_test.go             Tests (fake llama-server, sd-server, speech engines and GitHub)
+android/                The phone app (Kotlin, Jetpack Compose, LiteRT-LM)
+  app/src/main/java/io/github/nolanbetter/phoenix/
+    data/               Model list, downloads, chats, settings
+    engine/             Running models with LiteRT-LM, prompts
+    chat/               Sending messages and writing answers
+    voice/              Speech recognition and text-to-speech
+    update/             Self-updates from GitHub Releases
+    ui/                 Screens, theme, icons, Markdown
+  app/src/test/         Tests, and pictures of every screen (snapshots/)
 frontend/dist/          The UI: plain HTML, CSS and JavaScript, no build step
 frontend/dev/           Browser preview with a fake backend
 build/installer/        The NSIS installer script and its picture
@@ -143,4 +176,4 @@ Every exported method on `backend.App` is available as `window.go.backend.App.<M
 
 ## Licenses
 
-Downloaded when first needed: llama.cpp (MIT), stable-diffusion.cpp (MIT), NeMo-Speech.cpp (Apache 2.0) and sherpa-onnx (Apache 2.0). Bundled: marked (MIT), DOMPurify (Apache 2.0 / MPL 2.0), Bricolage Grotesque (SIL Open Font License), Wails (MIT), go-toast (MIT / Unlicense) for notifications, ledongthuc/pdf (BSD) for reading PDFs, and golang.org/x/image (BSD). Their license files are in `frontend/dist/vendor/`. Each model keeps its own license: most recommended ones are Apache 2.0; Stable Diffusion XL uses the CreativeML Open RAIL++-M license, the NVIDIA speech models use the NVIDIA Open Model License, and Wan 2.2 and Kokoro are Apache 2.0.
+Phone app: LiteRT-LM (Apache 2.0), Jetpack Compose and AndroidX (Apache 2.0), Material icons (Apache 2.0), kotlinx (Apache 2.0) and Bricolage Grotesque (SIL Open Font License, in `android/licenses/`). Windows app: downloaded when first needed: llama.cpp (MIT), stable-diffusion.cpp (MIT), NeMo-Speech.cpp (Apache 2.0) and sherpa-onnx (Apache 2.0). Bundled: marked (MIT), DOMPurify (Apache 2.0 / MPL 2.0), Bricolage Grotesque (SIL Open Font License), Wails (MIT), go-toast (MIT / Unlicense) for notifications, ledongthuc/pdf (BSD) for reading PDFs, and golang.org/x/image (BSD). Their license files are in `frontend/dist/vendor/`. Each model keeps its own license: most recommended ones are Apache 2.0 (Gemma 4 on phones too); Stable Diffusion XL uses the CreativeML Open RAIL++-M license, the NVIDIA speech models use the NVIDIA Open Model License, and Wan 2.2 and Kokoro are Apache 2.0.

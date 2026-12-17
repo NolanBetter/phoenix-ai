@@ -1,8 +1,9 @@
 name: Release
 
-# When the number in VERSION changes on main, build the installer and
-# publish it as release v<VERSION>. Installed copies of Phoenix AI check
-# the Releases page and update themselves.
+# When the number in VERSION changes on main, build the Windows installer
+# and the Android app and publish them as release v<VERSION>. Installed
+# copies of Phoenix AI (on Windows and on phones) check the Releases page
+# and update themselves.
 #
 # You can also run it by hand from the Actions tab (Release > Run workflow).
 # Pushes that don't change VERSION skip the build.
@@ -52,10 +53,67 @@ jobs:
           go-version-file: go.mod
       - run: go test ./backend/
 
+  # The phone app. It must be signed with the same key every time, or
+  # phones refuse the update; the key lives in the repo's Actions secrets.
+  android:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the signing key is set up
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::The Android signing key isn't in the repo's secrets yet. Add ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD under Settings > Secrets and variables > Actions, then re-run this workflow."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+
+      - name: Test and build the app
+        working-directory: android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PHOENIX_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/phoenix.jks"
+          export PHOENIX_KEYSTORE="$RUNNER_TEMP/phoenix.jks"
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          rm -f "$RUNNER_TEMP/phoenix.jks"
+          mkdir -p ../out
+          cp app/build/outputs/apk/release/app-release.apk "../out/PhoenixAI-$VERSION.apk"
+          cd ../out
+          sha256sum "PhoenixAI-$VERSION.apk" > "PhoenixAI-$VERSION.apk.sha256"
+          cat "PhoenixAI-$VERSION.apk.sha256"
+
+      - name: Check the app is signed with Phoenix's key
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "out/PhoenixAI-$VERSION.apk" | tee certs.txt
+          grep -q "46cca66bdb9a24a39b2cd56cb0fc5a79afeec1f0c4b8b7b335a612fec283af59" certs.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: out/
+
   # Built on Windows Server 2022 because it comes with NSIS (the installer
   # maker) already installed, so the build doesn't depend on downloading it.
   release:
-    needs: [check, test]
+    needs: [check, test, android]
     runs-on: windows-2022
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -78,6 +136,11 @@ jobs:
           test -f "build/PhoenixAI-Setup-$VERSION.exe.sha256"
           cat "build/PhoenixAI-Setup-$VERSION.exe.sha256"
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: android
+          path: build
+
       - name: Write release notes from CHANGELOG.md
         shell: bash
         run: |
@@ -93,6 +156,8 @@ jobs:
           gh release create "v$VERSION" \
             "build/PhoenixAI-Setup-$VERSION.exe" \
             "build/PhoenixAI-Setup-$VERSION.exe.sha256" \
+            "build/PhoenixAI-$VERSION.apk" \
+            "build/PhoenixAI-$VERSION.apk.sha256" \
             --target "$GITHUB_SHA" \
             --title "Phoenix AI $VERSION" \
             --notes-file notes.md

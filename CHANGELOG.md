@@ -2,6 +2,14 @@
 
 Each section here becomes the release notes on GitHub, and the "What's new" text Phoenix shows when an update is ready.
 
+## 0.5.0
+
+- **Phoenix AI for Android.** The same Phoenix on your phone: download `PhoenixAI-0.5.0.apk` from this release on the phone and install it. It runs Google's Gemma 4 models right on the phone, so chats are private and work without internet.
+- **Talk to it on your phone**: a voice chat with a living ember that listens, thinks and talks back, plus typing by voice and reading answers aloud, all with the phone's own offline speech.
+- **Updates itself from GitHub**, like the Windows app. After you allow it once, new versions install on their own when you're not using Phoenix.
+- Works with Pixel themed icons, and picks up where it left off if a model download is interrupted.
+- The Windows app is unchanged in this release.
+
 ## 0.4.1
 
 - Fixed: making pictures and videos failed with "The engine stopped". Phoenix was downloading an older version of the picture and video engine than the one it was built for. The right version downloads by itself a few seconds after Phoenix starts.
